@@ -1,0 +1,33 @@
+%%{init: {"flowchart": {"wrappingWidth": 340, "nodeSpacing": 40, "rankSpacing": 45}}}%%
+flowchart LR
+  X["X<br/>(b, s, h)<br/>copied to every GPU"]
+
+  subgraph G0["GPU 0"]
+    direction LR
+    A0["X · A₀<br/>column slice (h, 4h/t)"] --> GL0["GeLU"] --> B0["· B₀<br/>row slice (4h/t, h)"] --> P0["partial Y₀<br/>(b, s, h)"]
+  end
+
+  subgraph G1["GPU t−1 (GPUs 1 … t−2 the same)"]
+    direction LR
+    A1["X · A_(t−1)<br/>column slice (h, 4h/t)"] --> GL1["GeLU"] --> B1["· B_(t−1)<br/>row slice (4h/t, h)"] --> P1["partial Y_(t−1)<br/>(b, s, h)"]
+  end
+
+  AR{{"all-reduce<br/>2bsh bytes"}}
+  Y["Y = Σ partials<br/>(b, s, h)"]
+  NXT(["next layer<br/>waits here"])
+
+  X --> A0
+  X --> A1
+  P0 --> AR
+  P1 --> AR
+  AR ==> Y
+  Y ==> NXT
+
+  classDef input fill:#d3f9d8,stroke:#2f9e44,color:#1a1a1a
+  classDef process fill:#e5dbff,stroke:#5f3dc4,color:#1a1a1a
+  classDef critical fill:#ffe3e3,stroke:#c92a2a,stroke-width:3px,color:#1a1a1a
+  classDef output fill:#c5f6fa,stroke:#0c8599,color:#1a1a1a
+  class X input
+  class A0,GL0,B0,P0,A1,GL1,B1,P1 process
+  class AR critical
+  class Y,NXT output

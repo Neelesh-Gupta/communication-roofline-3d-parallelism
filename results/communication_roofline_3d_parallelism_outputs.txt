@@ -1,0 +1,86 @@
+== part 1
+NVLink 4 (intra-node)          450 GB/s | alpha 3 us | C/B =  2,198 FLOPs/byte
+NDR400 InfiniBand (inter-node)  50 GB/s | alpha 8 us | C/B = 19,780 FLOPs/byte
+Ring across nodes (8 NICs)     400 GB/s | alpha 8 us | C/B =  2,472 FLOPs/byte
+cliff per GPU: 9x | a ring across nodes keeps 89% of NVLink
+numpy 2.3.3 | matplotlib 3.10.8
+
+== part 2
+  message | NVLink time eff. GB/s |   IB time eff. GB/s
+     4 KB |       3.0us       1.3 |       8.1us       0.5
+    64 KB |       3.1us      20.4 |       9.3us       6.9
+     1 MB |       5.2us     191.5 |      28.0us      35.7
+    16 MB |      38.6us     415.0 |     328.0us      48.8
+  67.1 MB |     152.1us     441.1 |    1350.2us      49.7
+     1 GB |    2225.2us     449.4 |   20008.0us      50.0
+n_half(NVLink) = alpha * B = 1.35 MB
+n_half(NDR400) = alpha * B = 400 KB
+
+== part 3
+ N | RS sent/M  (N-1)/N | AG sent/M | AR sent/M  2(N-1)/N | all-reduce correct
+ 2 |    0.5000   0.5000 |    0.5000 |    1.0000    1.0000 | True
+ 4 |    0.7500   0.7500 |    0.7500 |    1.5000    1.5000 | True
+ 8 |    0.8750   0.8750 |    0.8750 |    1.7500    1.7500 | True
+16 |    0.9375   0.9375 |    0.9375 |    1.8750    1.8750 | True
+
+== part 4
+dimension            FLOPs/B   link ceiling ratio/ceil  verdict
+TP t=8 (in node)       5,266 NVLink   2,198       2.40  compute-bound
+TP t=16 (2 nodes)      2,458   Ring   2,472       0.99  comm, 1.0x short
+PP p=8, L=80       1,474,560 NDR400  19,780      74.55  compute-bound
+DDP d=16, 8k tok      13,107 NDR400  19,780       0.66  comm, 1.5x short
+DDP d=16, 32k tok     52,429 NDR400  19,780       2.65  compute-bound
+FSDP d=16, 8k tok      8,738 NDR400  19,780       0.44  comm, 2.3x short
+FSDP d=16, 32k tok    34,953 NDR400  19,780       1.77  compute-bound
+TP t=8 : comm = 0.42x compute, no overlap -> at most 71% of peak
+TP t=16: comm = 1.01x compute, no overlap -> at most 50% of peak
+tokens/GPU to clear IB at d=16: DDP 12,362 | FSDP 18,544
+
+== part 5
+point          | FLOPs/byte | link   | overlap | % of peak
+TP t=4         |     12,288 | NVLink | no      |     84.8%
+TP t=8         |      5,266 | NVLink | no      |     70.6%
+TP t=16        |      2,458 | Ring   | no      |     49.8%
+TP t=32        |      1,189 | Ring   | no      |     32.5%
+FSDP 4k tok    |      4,369 | NDR400 | yes     |     22.1%
+FSDP 8k tok    |      8,738 | NDR400 | yes     |     44.2%
+FSDP 32k tok   |     34,953 | NDR400 | yes     |    100.0%
+FSDP 128k tok  |    139,810 | NDR400 | yes     |    100.0%
+PP p=8         |  1,474,560 | NDR400 | yes     |    100.0%
+
+== part 6
+p=4 stages, m=8 micro-batches
+F3 = forward of micro-batch 3, B3 = its backward, F3.1 = on chunk 1
+GPU 0 GPipe : F0 F1 F2 F3 F4 F5 F6 F7 B0 B1 B2 B3 B4 B5 B6 B7
+GPU 0 1F1B  : F0 F1 F2 F3 B0 F4 B1 F5 B2 F6 B3 F7 B4 B5 B6 B7
+GPU 0 inter.: F0.0 F1.0 F2.0 F3.0 F0.1 F1.1 F2.1 F3.1 F4.0 F5.0 F6.0 B0.1 ...
+GPU 3 GPipe : F0 F1 F2 F3 F4 F5 F6 F7 B0 B1 B2 B3 B4 B5 B6 B7
+GPU 3 1F1B  : F0 B0 F1 B1 F2 B2 F3 B3 F4 B4 F5 B5 F6 B6 F7 B7
+GPU 3 inter.: F0.0 F1.0 F2.0 F3.0 F0.1 B0.1 F1.1 B1.1 F2.1 B2.1 F3.1 B3.1 ...
+
+== part 7
+p=4 stages, m=8 micro-batches, backward = 2x forward
+schedule          | makespan | bubble sim | formula | peak activations
+GPipe             |     33.0 |      0.273 |   0.273 |   8.0 micro-batches
+1F1B              |     33.0 |      0.273 |   0.273 |   4.0 micro-batches
+Interleaved (v=2) |     28.5 |      0.158 |   0.158 |   5.5 micro-batches
+
+== part 8
+
+== part 9
+ m | GPipe sim | 1F1B sim | (p-1)/(m+p-1) | interleaved sim | (p-1)/(vm+p-1)
+ 4 |     0.429 |    0.429 |         0.429 |           0.273 |          0.273
+ 8 |     0.273 |    0.273 |         0.273 |           0.158 |          0.158
+16 |     0.158 |    0.158 |         0.158 |           0.086 |          0.086
+32 |     0.086 |    0.086 |         0.086 |           0.045 |          0.045
+64 |     0.045 |    0.045 |         0.045 |           0.023 |          0.023
+
+== part 10
+h=8192, L=80, Psi=64.4B, 262,144 tokens per step; times in seconds
+config         | compute | TP comm |   PP |   DP |  step | speedup | MFU
+TP=8, 1 node   |   12.81 |    6.21 | 0.00 | 0.00 | 19.01 |   1.00x | 67%
+TP=16, 2 nodes |    6.40 |   11.36 | 0.00 | 0.00 | 17.76 |   1.07x | 36%
+TP=8 x DP=2    |    6.40 |    3.10 | 0.00 | 0.00 |  9.51 |   2.00x | 67%
+TP=8 x PP=2    |    6.40 |    3.10 | 0.23 | 0.00 |  9.74 |   1.95x | 66%
+TP=16 comm = 6.44 s moving bytes + 4.92 s ring-step latency
+TP=16 with 1 NIC per node: 62.86 s (0.30x)

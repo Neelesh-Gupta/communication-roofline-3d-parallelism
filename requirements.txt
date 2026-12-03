@@ -1,0 +1,5 @@
+numpy==2.3.3
+matplotlib==3.10.8
+jupyter
+# only for the animations (also needs LaTeX)
+manim==0.22.1

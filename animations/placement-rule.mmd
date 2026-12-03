@@ -1,0 +1,36 @@
+%%{init: {"flowchart": {"wrappingWidth": 340, "nodeSpacing": 40, "rankSpacing": 45}}}%%
+flowchart TB
+  start(["Model + cluster of 8-GPU NVLink nodes"])
+  q1{{"Fits on one GPU with FSDP sharding?"}}
+  tp["Tensor parallel inside the node<br/>t ≤ 8 · ratio 4.5h/(t−1) · batch size can't help"]
+  q2{{"Fits in one node?"}}
+  pp["Pipeline parallel across nodes<br/>ratio 18(L/p)h · m ≫ p, or interleave"]
+  dp["Data parallel / FSDP, outermost<br/>ratio ≈ n_tok"]
+  q3{{"n_tok ≥ C / B_IB ≈ 20k tokens per GPU?"}}
+  fix["Raise tokens per GPU<br/>or use HSDP"]
+  done(["Compute-bound"])
+
+  start --> q1
+  q1 -- no --> tp
+  tp --> q2
+  q1 -- yes --> q2
+  q2 -- no --> pp
+  pp --> dp
+  q2 -- yes --> dp
+  dp --> q3
+  q3 -- yes --> done
+  q3 -- no --> fix
+  fix -.-> q3
+
+  classDef input fill:#d3f9d8,stroke:#2f9e44,color:#1a1a1a
+  classDef decision fill:#ffe3e3,stroke:#c92a2a,color:#1a1a1a
+  classDef tpc fill:#e5dbff,stroke:#5f3dc4,color:#1a1a1a
+  classDef ppc fill:#ffe8cc,stroke:#d9480f,color:#1a1a1a
+  classDef dpc fill:#d0ebff,stroke:#1971c2,color:#1a1a1a
+  classDef output fill:#c5f6fa,stroke:#0c8599,color:#1a1a1a
+  class start input
+  class q1,q2,q3 decision
+  class tp tpc
+  class pp ppc
+  class dp,fix dpc
+  class done output
